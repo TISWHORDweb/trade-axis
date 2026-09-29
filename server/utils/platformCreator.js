@@ -1,5 +1,6 @@
 import User from '../models/User.model.js';
 import { ensureCreatorFreePackage } from './ensureCreatorFreePackage.js';
+import { ensureDeskSubscriptionPlans } from './deskPlans.js';
 
 /**
  * Resolve the single platform publisher (Sigmora).
@@ -44,6 +45,7 @@ export async function ensurePlatformCreator() {
         ...(academyCode ? { academyCode } : {}),
       });
       await ensureCreatorFreePackage(user._id);
+      await ensureDeskSubscriptionPlans(user._id);
       return user;
     }
 
@@ -70,6 +72,7 @@ export async function ensurePlatformCreator() {
 
     if (dirty) await user.save();
     await ensureCreatorFreePackage(user._id);
+    await ensureDeskSubscriptionPlans(user._id);
     return user;
   }
 

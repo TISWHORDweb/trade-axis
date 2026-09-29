@@ -2263,6 +2263,12 @@
   transition: all 0.2s ease;
 }
 
+.cr-segment button.active {
+  color: #f5f3ff;
+  border-color: rgba(168, 85, 247, 0.55);
+  background: rgba(168, 85, 247, 0.16);
+}
+
 .cr-segment button.buy.active {
   border-color: var(--cr-green);
   background: rgba(168, 85, 247, 0.15);
@@ -3801,4 +3807,22 @@
 
 .cr-btn-danger-ghost:hover {
   background: rgba(244, 63, 94, 0.1) !important;
+}
+
+.cr-range-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.cr-signal-disclaimer {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #c4b5fd;
+}
+
+.cr-signal-disclaimer.is-closed {
+  color: #f43f5e;
 }

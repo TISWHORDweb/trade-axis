@@ -31,6 +31,11 @@ export const tradeService = {
     return response.data;
   },
 
+  updateAdminNote: async (id, adminNote) => {
+    const response = await api.put(`/trades/${id}/note`, { adminNote });
+    return response.data;
+  },
+
   getTrade: async (id) => {
     const response = await api.get(`/trades/${id}`);
     return response.data;

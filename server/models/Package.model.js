@@ -15,6 +15,33 @@ const packageSchema = new mongoose.Schema({
     required: true,
     min: 0
   },
+  /** coin | weekly | monthly for the desk catalog; custom for anything else */
+  planKey: {
+    type: String,
+    enum: ['coin', 'weekly', 'monthly', 'custom'],
+    default: 'custom',
+  },
+  /** How long an active subscription lasts after purchase */
+  durationDays: {
+    type: Number,
+    default: 30,
+    min: 1,
+  },
+  billingLabel: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  brokerName: {
+    type: String,
+    trim: true,
+    default: 'JustMarket',
+  },
+  brokerUrl: {
+    type: String,
+    trim: true,
+    default: 'https://justmarkets.com',
+  },
   features: [{
     type: String,
     trim: true

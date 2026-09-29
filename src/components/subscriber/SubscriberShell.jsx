@@ -25,13 +25,13 @@ const NAV_SECTIONS = [
     label: 'Main',
     items: [
       { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, path: '/subscriber/dashboard' },
-      { id: 'academy', label: 'Packages', icon: GraduationCap, path: '/subscriber/academy' },
+      { id: 'academy', label: 'Subscription Packages', icon: GraduationCap, path: '/subscriber/academy' },
     ],
   },
   {
     label: 'Signals',
     items: [
-      { id: 'active-trades', label: 'Active Trades', icon: Activity, path: '/subscriber/trades/active' },
+      { id: 'active-trades', label: 'Active signals', icon: Activity, path: '/subscriber/trades/active' },
       { id: 'completed-trades', label: 'Completed', icon: CheckCircle2, path: '/subscriber/trades/completed' },
     ],
   },

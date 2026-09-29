@@ -36,7 +36,7 @@ const SubscriberActiveTrades = () => {
 
   return (
     <SubscriberShell
-      title="Active Trades"
+      title="Active signals"
       subtitle="Live signals from your academy — updates every 5 seconds"
       activeNav="active-trades"
       loading={loading}

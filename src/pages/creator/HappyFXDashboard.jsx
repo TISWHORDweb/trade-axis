@@ -42,7 +42,7 @@ import { tradeService } from '../../services/tradeService';
 import { subscriptionService } from '../../services/subscriptionService';
 import { getApiErrorMessage } from '../../utils/apiErrors';
 import { useAuth } from '../../context/AuthContext';
-import { tradeResultScore } from '../../utils/assetLogo';
+import { formatRiskReward, isWinningClose, JUSTMARKET_URL, riskRewardRatio, tradeResultScore } from '../../utils/signalMath';
 
 const VIEWS = {
   dashboard: 'dashboard',
@@ -50,6 +50,13 @@ const VIEWS = {
   assets: 'assets',
   packages: 'packages',
 };
+
+const RESULT_RANGES = [
+  { id: '24h', label: '24 hours', ms: 86400000 },
+  { id: '7d', label: '7 days', ms: 7 * 86400000 },
+  { id: '30d', label: '1 month', ms: 30 * 86400000 },
+  { id: 'all', label: 'All', ms: null },
+];
 
 const EMPTY_OUTCOMES = [
   { label: 'Take Profit', pct: 0, key: 'tp' },
@@ -183,7 +190,8 @@ const DashboardView = ({ onNavigate }) => {
   });
   const [recentTrades, setRecentTrades] = useState([]);
   const [packages, setPackages] = useState([]);
-  const [equityCurve, setEquityCurve] = useState([{ d: 'Start', cum: 0 }]);
+  const [closedBook, setClosedBook] = useState([]);
+  const [range, setRange] = useState('7d');
 
   useEffect(() => {
     const load = async () => {
@@ -202,7 +210,7 @@ const DashboardView = ({ onNavigate }) => {
           subList.map((s) => s.subscriber?._id || s.subscriber).filter(Boolean)
         );
 
-        const tp = completedList.filter((t) => t.closeReason === 'TP').length;
+        const tp = completedList.filter((t) => isWinningClose(t.closeReason)).length;
         const sl = completedList.filter((t) => t.closeReason === 'SL').length;
         const manual = completedList.filter((t) => t.closeReason === 'Manual').length;
         const closed = completedList.length;
@@ -224,7 +232,11 @@ const DashboardView = ({ onNavigate }) => {
               ]
             : EMPTY_OUTCOMES.map((o) => ({ ...o, count: 0 }));
 
-        const pkgBreakdown = pkgList.slice(0, 4).map((p) => {
+        const deskPlans = pkgList.filter((p) => ['coin', 'weekly', 'monthly'].includes(p.planKey));
+        const catalog = (deskPlans.length ? deskPlans : pkgList)
+          .slice()
+          .sort((a, b) => Number(a.price) - Number(b.price));
+        const pkgBreakdown = catalog.slice(0, 4).map((p) => {
           const count = subList.filter((s) => {
             const pkgId = s.package?._id || s.package;
             return String(pkgId) === String(p._id);
@@ -234,11 +246,12 @@ const DashboardView = ({ onNavigate }) => {
             name: p.name,
             subs: count,
             revenue: `₦${Number(p.price || 0).toLocaleString()}`,
+            billing: p.billingLabel || '',
           };
         });
 
         setPackages(pkgBreakdown);
-        setEquityCurve(buildEquityCurve(completedList, 24));
+        setClosedBook(completedList);
         setStats({
           activeTrades: activeList.length,
           completedTrades: completedList.length,
@@ -280,7 +293,7 @@ const DashboardView = ({ onNavigate }) => {
       } catch {
         setPackages([]);
         setRecentTrades([]);
-        setEquityCurve([{ d: 'Start', cum: 0 }]);
+        setClosedBook([]);
       } finally {
         setLoading(false);
       }
@@ -295,12 +308,29 @@ const DashboardView = ({ onNavigate }) => {
   const profitSigned = stats.totalProfit;
   const winDisplay = useCountUp(stats.winRate);
 
-  const hasEquity = equityCurve.length > 1;
-  const cumVals = equityCurve.map((p) => p.cum);
+  const rangedClosed = useMemo(() => {
+    const spec = RESULT_RANGES.find((r) => r.id === range);
+    if (!spec?.ms) return closedBook;
+    const now = Date.now();
+    return closedBook.filter((t) => {
+      const ts = new Date(t.closedAt || t.createdAt || 0).getTime();
+      return now - ts <= spec.ms;
+    });
+  }, [closedBook, range]);
+  const rangeCurve = useMemo(() => buildEquityCurve(rangedClosed, 48), [rangedClosed]);
+  const rangeScore = rangedClosed.reduce((acc, t) => acc + tradeResultScore(t), 0);
+  const rangeWins = rangedClosed.filter((t) => isWinningClose(t.closeReason)).length;
+  const rangeWinRate = rangedClosed.length ? Math.round((rangeWins / rangedClosed.length) * 100) : 0;
+  const rangeTp = rangedClosed.filter((t) => isWinningClose(t.closeReason)).length;
+  const rangeSl = rangedClosed.filter((t) => t.closeReason === 'SL').length;
+  const rangeManual = rangedClosed.filter((t) => t.closeReason === 'Manual').length;
+
+  const hasEquity = rangeCurve.length > 1;
+  const cumVals = rangeCurve.map((p) => p.cum);
   const yMin = Math.min(0, ...cumVals);
   const yMax = Math.max(0, ...cumVals);
   const yPad = Math.max(8, (yMax - yMin) * 0.15 || 8);
-  const strokeColor = profitSigned >= 0 ? '#a855f7' : '#f43f5e';
+  const strokeColor = rangeScore >= 0 ? '#a855f7' : '#f43f5e';
 
   if (loading) return <PageLoader />;
 
@@ -326,7 +356,7 @@ const DashboardView = ({ onNavigate }) => {
     },
     {
       key: 'active',
-      label: 'Active trades',
+      label: 'Active signals',
       value: String(active),
       hint: `${stats.completedTrades} completed`,
       tone: 'info',
@@ -366,25 +396,39 @@ const DashboardView = ({ onNavigate }) => {
         <section className="cr-card cr-dash-equity">
           <header className="cr-dash-panel-head">
             <div>
-              <h3 className="cr-section-title">Equity curve</h3>
-              <p className="cr-dash-panel-sub">Running score after each closed signal</p>
+              <h3 className="cr-section-title">Signal results</h3>
+              <p className="cr-dash-panel-sub">
+                {rangeWinRate}% successful · {rangedClosed.length} closed in this window
+              </p>
             </div>
             <div className="cr-dash-equity-summary">
-              <strong className={profitSigned >= 0 ? 'up' : 'down'}>
-                {profitSigned >= 0 ? '+' : '−'}
-                {Math.abs(profitSigned).toLocaleString()} pts
+              <strong className={rangeScore >= 0 ? 'up' : 'down'}>
+                {rangeScore >= 0 ? '+' : '−'}
+                {Math.abs(rangeScore).toLocaleString()} pts
               </strong>
               <span>
-                {stats.tpCount} TP · {stats.slCount} SL · {stats.manualCount} Manual
+                {rangeTp} TP · {rangeSl} SL · {rangeManual} Manual
               </span>
             </div>
           </header>
-          <div className={`cr-dash-equity-chart ${profitSigned >= 0 ? 'is-up' : 'is-down'}`}>
+          <div className="cr-range-row" role="tablist" aria-label="Result window">
+            {RESULT_RANGES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`cr-pill ${range === item.id ? 'selected' : ''}`}
+                onClick={() => setRange(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div className={`cr-dash-equity-chart ${rangeScore >= 0 ? 'is-up' : 'is-down'}`}>
             {!hasEquity ? (
-              <div className="cr-chart-empty">Close a few trades to build your equity curve.</div>
+              <div className="cr-chart-empty">No closed signals in this window yet.</div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={equityCurve} margin={{ top: 20, right: 18, left: 0, bottom: 4 }}>
+                <AreaChart data={rangeCurve} margin={{ top: 20, right: 18, left: 0, bottom: 4 }}>
                   <defs>
                     <linearGradient id="equityGlow" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor={strokeColor} stopOpacity={0.45} />
@@ -478,7 +522,7 @@ const DashboardView = ({ onNavigate }) => {
           <section className="cr-card cr-dash-pkgs">
             <header className="cr-dash-panel-head">
               <div>
-                <h3 className="cr-section-title">Packages</h3>
+                <h3 className="cr-section-title">Subscription Packages</h3>
               </div>
               <button type="button" className="cr-text-link" onClick={() => onNavigate(VIEWS.packages)}>
                 Manage
@@ -502,7 +546,9 @@ const DashboardView = ({ onNavigate }) => {
                         </span>
                         <span className="cr-dash-pkg-row__body">
                           <strong>{p.name}</strong>
-                          <span>{p.subs} subscribers</span>
+                          <span>
+                            {p.subs} subscribers{p.billing ? ` · ${p.billing}` : ''}
+                          </span>
                         </span>
                         <span className="cr-dash-pkg-row__price">{p.revenue}</span>
                       </button>
@@ -601,39 +647,33 @@ const DashboardView = ({ onNavigate }) => {
 const CreateTradeView = () => {
   const navigate = useNavigate();
   const [assets, setAssets] = useState([]);
-  const [packages, setPackages] = useState([]);
   const [loadingData, setLoadingData] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [selectedPackageIds, setSelectedPackageIds] = useState([]);
   const [assetId, setAssetId] = useState('');
   const [tradeType, setTradeType] = useState('BUY');
+  const [orderType, setOrderType] = useState('market');
   const [pip, setPip] = useState('');
   const [spread, setSpread] = useState('');
+  const [entry, setEntry] = useState('');
   const [tp, setTp] = useState('');
+  const [tp2, setTp2] = useState('');
   const [sl, setSl] = useState('');
+  const [brokerLink, setBrokerLink] = useState(JUSTMARKET_URL);
 
   useEffect(() => {
     const load = async () => {
       try {
-        const [assetsData, packagesData] = await Promise.all([
-          assetService.getAssets(),
-          packageService.getCreatorPackages(),
-        ]);
+        const assetsData = await assetService.getAssets();
         const assetList = Array.isArray(assetsData) ? assetsData : [];
-        const pkgList = Array.isArray(packagesData) ? packagesData : [];
         setAssets(assetList);
-        setPackages(pkgList);
         if (assetList.length > 0) {
           setAssetId(assetList[0]._id);
           setSpread(String(assetList[0].spread ?? ''));
-        }
-        if (pkgList.length > 0) {
-          const freePkg = pkgList.find((p) => p.name?.toLowerCase() === 'free');
-          setSelectedPackageIds([freePkg?._id || pkgList[0]._id]);
+          setPip(String(assetList[0].pipValue ?? ''));
         }
       } catch {
-        toast.error('Failed to load assets and packages');
+        toast.error('Failed to load assets');
       } finally {
         setLoadingData(false);
       }
@@ -641,24 +681,9 @@ const CreateTradeView = () => {
     load();
   }, []);
 
-  const selectedAsset = assets.find((a) => a._id === assetId);
-  const assetLabel = selectedAsset?.symbol || '—';
-  const selectedPackageNames = packages
-    .filter((p) => selectedPackageIds.includes(p._id))
-    .map((p) => p.name);
-
-  const rr = useMemo(() => {
-    const tpN = parseFloat(tp) || 0;
-    const slN = parseFloat(sl) || 1;
-    if (slN === 0) return '—';
-    return (tpN / slN).toFixed(1);
-  }, [tp, sl]);
-
-  const togglePackage = (id) => {
-    setSelectedPackageIds((prev) =>
-      prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]
-    );
-  };
+  const assetLabel = assets.find((a) => a._id === assetId)?.symbol || '—';
+  const rr1 = formatRiskReward(riskRewardRatio(entry, tp, sl));
+  const rr2 = tp2 ? formatRiskReward(riskRewardRatio(entry, tp2, sl)) : null;
 
   const onAssetChange = (id) => {
     setAssetId(id);
@@ -675,8 +700,8 @@ const CreateTradeView = () => {
       toast.error('Select an asset');
       return;
     }
-    if (selectedPackageIds.length === 0) {
-      toast.error('Select at least one package');
+    if (!entry || !tp || !sl) {
+      toast.error('Entry, take profit 1, and stop loss are required');
       return;
     }
     setConfirmOpen(true);
@@ -688,17 +713,20 @@ const CreateTradeView = () => {
       await tradeService.createTrade({
         asset: assetId,
         type: tradeType,
+        orderType,
         pip: parseFloat(pip),
         spread: parseFloat(spread),
+        entryPrice: parseFloat(entry),
         takeProfit: parseFloat(tp),
+        takeProfit2: tp2 ? parseFloat(tp2) : undefined,
         stopLoss: parseFloat(sl),
-        packages: selectedPackageIds,
+        brokerLink: brokerLink.trim() || JUSTMARKET_URL,
       });
       setConfirmOpen(false);
-      toast.success('Trade created — visible in Active Trades');
+      toast.success('Signal published — visible in Active signals');
       navigate('/creator/trades/active');
     } catch (error) {
-      toast.error(getApiErrorMessage(error, 'Failed to create trade'));
+      toast.error(getApiErrorMessage(error, 'Failed to create signal'));
     } finally {
       setSubmitting(false);
     }
@@ -706,27 +734,19 @@ const CreateTradeView = () => {
 
   if (loadingData) return <PageLoader />;
 
-  if (assets.length === 0 || packages.length === 0) {
+  if (assets.length === 0) {
     return (
       <div className="cr-card cr-empty">
         <h3>Setup required</h3>
-        <p>
-          {assets.length === 0 && 'Create at least one asset. '}
-          {packages.length === 0 && 'Create at least one package. '}
-          Then you can place trades.
-        </p>
-        <div className="cr-dash-toolbar" style={{ marginTop: 16, justifyContent: 'center' }}>
-          {assets.length === 0 && (
-            <button type="button" className="cr-dash-link" onClick={() => navigate('/creator/dashboard?view=assets')}>
-              Add assets
-            </button>
-          )}
-          {packages.length === 0 && (
-            <button type="button" className="cr-dash-link" onClick={() => navigate('/creator/dashboard?view=packages')}>
-              Add packages
-            </button>
-          )}
-        </div>
+        <p>Create at least one asset before publishing a signal.</p>
+        <button
+          type="button"
+          className="cr-dash-link"
+          style={{ marginTop: 16 }}
+          onClick={() => navigate('/creator/dashboard?view=assets')}
+        >
+          Add assets
+        </button>
       </div>
     );
   }
@@ -735,21 +755,35 @@ const CreateTradeView = () => {
     <motion.div className="cr-form-layout" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
       <form className="cr-card cr-form-panel" onSubmit={handleReview}>
         <section className="cr-form-section">
-          <h4 className="cr-form-section-title">Audience</h4>
-          <div className="cr-field" style={{ marginBottom: 0 }}>
-            <span className="cr-field-label">Packages to notify</span>
-            <div className="cr-pills">
-              {packages.map((pkg) => (
-                <button
-                  key={pkg._id}
-                  type="button"
-                  className={`cr-pill ${selectedPackageIds.includes(pkg._id) ? 'selected' : ''}`}
-                  onClick={() => togglePackage(pkg._id)}
-                >
-                  {pkg.name}
-                </button>
-              ))}
+          <h4 className="cr-form-section-title">Execution</h4>
+          <div className="cr-field">
+            <span className="cr-field-label">Order type</span>
+            <div className="cr-segment">
+              <button
+                type="button"
+                className={orderType === 'market' ? 'active' : ''}
+                onClick={() => setOrderType('market')}
+              >
+                Market
+              </button>
+              <button
+                type="button"
+                className={orderType === 'limit' ? 'active' : ''}
+                onClick={() => setOrderType('limit')}
+              >
+                Limit
+              </button>
             </div>
+          </div>
+          <div className="cr-field" style={{ marginBottom: 0 }}>
+            <span className="cr-field-label">JustMarket broker link</span>
+            <input
+              className="cr-input"
+              type="url"
+              value={brokerLink}
+              onChange={(e) => setBrokerLink(e.target.value)}
+              placeholder="https://justmarkets.com"
+            />
           </div>
         </section>
 
@@ -790,68 +824,50 @@ const CreateTradeView = () => {
           <h4 className="cr-form-section-title">Levels</h4>
           <div className="cr-form-grid-2">
             <div className="cr-field">
-              <span className="cr-field-label">PIP</span>
-              <input
-                className="cr-input"
-                type="number"
-                step="any"
-                value={pip}
-                onChange={(e) => setPip(e.target.value)}
-                required
-              />
-            </div>
-            <div className="cr-field">
-              <span className="cr-field-label">Spread</span>
-              <input
-                className="cr-input"
-                type="number"
-                step="0.1"
-                value={spread}
-                onChange={(e) => setSpread(e.target.value)}
-                required
-              />
-            </div>
-            <div className="cr-field">
-              <span className="cr-field-label">Take profit</span>
-              <div className="cr-input-wrap tp">
-                <input
-                  className="cr-input"
-                  type="number"
-                  step="any"
-                  value={tp}
-                  onChange={(e) => setTp(e.target.value)}
-                  required
-                />
-              </div>
+              <span className="cr-field-label">Entry price</span>
+              <input className="cr-input" type="number" step="any" value={entry} onChange={(e) => setEntry(e.target.value)} required />
             </div>
             <div className="cr-field">
               <span className="cr-field-label">Stop loss</span>
               <div className="cr-input-wrap sl">
-                <input
-                  className="cr-input"
-                  type="number"
-                  step="any"
-                  value={sl}
-                  onChange={(e) => setSl(e.target.value)}
-                  required
-                />
+                <input className="cr-input" type="number" step="any" value={sl} onChange={(e) => setSl(e.target.value)} required />
               </div>
+            </div>
+            <div className="cr-field">
+              <span className="cr-field-label">Take profit 1</span>
+              <div className="cr-input-wrap tp">
+                <input className="cr-input" type="number" step="any" value={tp} onChange={(e) => setTp(e.target.value)} required />
+              </div>
+            </div>
+            <div className="cr-field">
+              <span className="cr-field-label">Take profit 2</span>
+              <div className="cr-input-wrap tp">
+                <input className="cr-input" type="number" step="any" value={tp2} onChange={(e) => setTp2(e.target.value)} />
+              </div>
+            </div>
+            <div className="cr-field">
+              <span className="cr-field-label">PIP</span>
+              <input className="cr-input" type="number" step="any" value={pip} onChange={(e) => setPip(e.target.value)} required />
+            </div>
+            <div className="cr-field">
+              <span className="cr-field-label">Spread</span>
+              <input className="cr-input" type="number" step="0.1" value={spread} onChange={(e) => setSpread(e.target.value)} required />
             </div>
           </div>
         </section>
 
         <div className="cr-form-submit-wrap">
           <button type="submit" className="cr-btn-primary no-pulse">
-            Review & place trade
+            Review & publish signal
           </button>
         </div>
       </form>
 
       <DetailModal
         open={confirmOpen}
-        title="Confirm trade"
-        subtitle="Review details before broadcasting to subscribers."
-        confirmLabel="Continue & create"
+        title="Confirm signal"
+        subtitle="Any active subscriber will see this signal."
+        confirmLabel="Publish signal"
         cancelLabel="Go back"
         onConfirm={submitTrade}
         onCancel={() => setConfirmOpen(false)}
@@ -860,41 +876,47 @@ const CreateTradeView = () => {
       >
         <DetailRow label="Asset" value={assetLabel} />
         <DetailRow label="Direction" value={tradeType} highlight={tradeType === 'BUY' ? 'buy' : 'sell'} />
-        <DetailRow label="PIP" value={pip} />
-        <DetailRow label="Spread" value={spread} />
-        <DetailRow label="Take profit" value={tp} />
+        <DetailRow label="Order" value={orderType === 'limit' ? 'Limit' : 'Market'} />
+        <DetailRow label="Entry" value={entry} />
+        <DetailRow label="Take profit 1" value={tp} />
+        <DetailRow label="Take profit 2" value={tp2 || '—'} />
         <DetailRow label="Stop loss" value={sl} />
-        <DetailRow label="Risk / reward" value={`1:${rr}`} />
-        <DetailRow
-          label="Packages"
-          value={selectedPackageNames.length ? selectedPackageNames.join(', ') : '—'}
-        />
+        <DetailRow label="Risk / reward (TP1)" value={rr1} />
+        {rr2 && <DetailRow label="Risk / reward (TP2)" value={rr2} />}
+        <DetailRow label="Broker" value="JustMarket" />
       </DetailModal>
 
       <aside className="cr-card cr-form-aside">
         <h3 className="cr-aside-title">Trade preview</h3>
         <div className="cr-aside-rr">
-          <div className="cr-aside-rr-value">1:{rr}</div>
-          <div className="cr-aside-rr-label">Risk / reward</div>
+          <div className="cr-aside-rr-value">{rr1}</div>
+          <div className="cr-aside-rr-label">Risk / reward · TP1</div>
         </div>
+        {rr2 && (
+          <div className="cr-aside-row">
+            <span>TP2</span>
+            <span>{rr2}</span>
+          </div>
+        )}
         <div className="cr-aside-row">
           <span>Asset</span>
           <span>{assetLabel}</span>
         </div>
         <div className="cr-aside-row">
           <span>Type</span>
-          <span>{tradeType}</span>
+          <span>{tradeType} · {orderType}</span>
         </div>
         <div className="cr-aside-row">
-          <span>TP / SL</span>
-          <span>
-            {tp || '—'} / {sl || '—'}
-          </span>
+          <span>Entry</span>
+          <span>{entry || '—'}</span>
         </div>
         <div className="cr-aside-row">
-          <span>Packages</span>
-          <span>{selectedPackageNames.length ? selectedPackageNames.join(', ') : '—'}</span>
+          <span>TP1 / TP2 / SL</span>
+          <span>{tp || '—'} / {tp2 || '—'} / {sl || '—'}</span>
         </div>
+        <p className="cr-signal-disclaimer">
+          Do not enter this signal more than 10 minutes after it is published. The publish time is stamped on the signal.
+        </p>
       </aside>
     </motion.div>
   );
@@ -1071,7 +1093,7 @@ const PackagesView = () => {
     <motion.div className="cr-page-full" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
       <section className="cr-packages-section">
         <div className="cr-packages-header">
-          <h3 className="cr-section-title">Your packages</h3>
+          <h3 className="cr-section-title">Subscription Packages</h3>
           <button
             type="button"
             className="cr-btn-primary cr-btn-sm no-pulse"
@@ -1132,7 +1154,13 @@ const PackagesView = () => {
                   <h4 className="cr-package-card-name">{pkg.name}</h4>
                   <span className="cr-package-card-price">₦{Number(pkg.price).toLocaleString()}</span>
                 </div>
+                {pkg.billingLabel && <p className="cr-package-card-desc">{pkg.billingLabel}</p>}
                 {pkg.description && <p className="cr-package-card-desc">{pkg.description}</p>}
+                {pkg.brokerUrl && (
+                  <a className="cr-text-link" href={pkg.brokerUrl} target="_blank" rel="noreferrer">
+                    {pkg.brokerName || 'JustMarket'}
+                  </a>
+                )}
                 {pkg.features?.length > 0 && (
                   <div className="cr-package-card-features">
                     {pkg.features.slice(0, 4).map((f) => (
@@ -1182,16 +1210,16 @@ const VIEW_META = {
     subtitle: "Here's what's happening with your signals today.",
   },
   [VIEWS.trade]: {
-    title: 'New Trade',
-    subtitle: 'Broadcast a signal to selected package tiers',
+    title: 'New signal',
+    subtitle: 'Published to every active subscriber. Execute on JustMarket.',
   },
   [VIEWS.assets]: {
     title: 'Assets',
     subtitle: 'Symbols, pip values, spreads, and margin',
   },
   [VIEWS.packages]: {
-    title: 'Packages',
-    subtitle: 'View tiers you offer and create new subscription packages',
+    title: 'Subscription Packages',
+    subtitle: 'Coin, Weekly, and Monthly — executed on JustMarket',
   },
 };
 

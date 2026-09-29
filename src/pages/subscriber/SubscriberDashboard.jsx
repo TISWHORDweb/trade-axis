@@ -165,7 +165,7 @@ const SubscriberDashboard = () => {
             className="cr-card cr-stat-tile cr-stat-tile--link"
             onClick={() => navigate('/subscriber/trades/active')}
           >
-            <div className="cr-stat-tile-label">Active Trades</div>
+            <div className="cr-stat-tile-label">Active signals</div>
             <div className="cr-stat-tile-value accent">{activeCount}</div>
           </button>
           <button
@@ -277,7 +277,7 @@ const SubscriberDashboard = () => {
                 className="cr-btn-primary cr-btn-sm no-pulse cr-btn-block cr-btn-with-icon"
                 onClick={() => navigate('/subscriber/trades/active')}
               >
-                View active trades
+                View active signals
                 <ArrowRight size={16} />
               </button>
             </div>
@@ -286,8 +286,8 @@ const SubscriberDashboard = () => {
 
         <div className="cr-dash-toolbar">
           {[
-            { path: '/subscriber/academy', icon: GraduationCap, label: 'Packages' },
-            { path: '/subscriber/trades/active', icon: Activity, label: 'Active Trades' },
+            { path: '/subscriber/academy', icon: GraduationCap, label: 'Subscription Packages' },
+            { path: '/subscriber/trades/active', icon: Activity, label: 'Active signals' },
             { path: '/subscriber/trades/completed', icon: CheckCircle2, label: 'Completed' },
             { path: '/subscriber/subscriptions', icon: History, label: 'Subscriptions' },
             { path: '/subscriber/profile', icon: User, label: 'Profile' },

@@ -71,7 +71,7 @@ const SubscriberAcademy = () => {
 
   return (
     <SubscriberShell
-      title="Packages"
+      title="Subscription Packages"
       subtitle="Available Sigmora packages and access"
       activeNav="academy"
       loading={loading}
@@ -92,7 +92,7 @@ const SubscriberAcademy = () => {
           </div>
 
           <div className="cr-packages-header" style={{ marginTop: 28 }}>
-            <h3 className="cr-section-title">Available packages</h3>
+            <h3 className="cr-section-title">Coin, Weekly, Monthly</h3>
             <span className="cr-search-bar__count">{academy.packages?.length ?? 0} packages</span>
           </div>
 
@@ -116,6 +116,12 @@ const SubscriberAcademy = () => {
                         <CheckCircle2 size={12} />
                         Subscribed
                       </span>
+                    )}
+                    {(pkg.billingLabel || pkg.durationDays) && (
+                      <p className="cr-package-card-desc">
+                        {pkg.billingLabel || `${pkg.durationDays} days`}
+                        {pkg.brokerName ? ` · Execute on ${pkg.brokerName}` : ''}
+                      </p>
                     )}
                     {pkg.description && <p className="cr-package-card-desc">{pkg.description}</p>}
                     {pkg.features?.length > 0 && (

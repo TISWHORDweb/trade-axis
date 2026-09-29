@@ -1,5 +1,13 @@
 import User from '../models/User.model.js';
 import Package from '../models/Package.model.js';
+import { ensureDeskSubscriptionPlans } from '../utils/deskPlans.js';
+
+const PACKAGE_FIELDS = 'name description price features planKey durationDays billingLabel brokerName brokerUrl';
+
+function deskCatalog(packages) {
+  const desk = packages.filter((p) => ['coin', 'weekly', 'monthly'].includes(p.planKey));
+  return desk.length ? desk : packages;
+}
 
 const formatAcademyResponse = (creator, packages) => ({
   creator: {
@@ -47,9 +55,10 @@ export const getAcademyByCode = async (req, res) => {
     }
 
     // Get creator's packages
-    const packages = await Package.find({ creator: creator._id })
-      .select('name description price features')
-      .sort({ createdAt: -1 });
+    await ensureDeskSubscriptionPlans(creator._id);
+    const packages = deskCatalog(
+      await Package.find({ creator: creator._id }).select(PACKAGE_FIELDS).sort({ price: 1 })
+    );
 
     res.json(formatAcademyResponse(creator, packages));
   } catch (error) {
@@ -71,9 +80,10 @@ export const getMyAcademy = async (req, res) => {
       return res.status(404).json({ message: 'Academy not found' });
     }
 
-    const packages = await Package.find({ creator: creator._id })
-      .select('name description price features')
-      .sort({ price: 1 });
+    await ensureDeskSubscriptionPlans(creator._id);
+    const packages = deskCatalog(
+      await Package.find({ creator: creator._id }).select(PACKAGE_FIELDS).sort({ price: 1 })
+    );
 
     res.json(formatAcademyResponse(creator, packages));
   } catch (error) {

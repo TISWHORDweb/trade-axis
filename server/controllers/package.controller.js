@@ -1,5 +1,6 @@
 import Package from '../models/Package.model.js';
 import { ensureCreatorFreePackage } from '../utils/ensureCreatorFreePackage.js';
+import { ensureDeskSubscriptionPlans } from '../utils/deskPlans.js';
 import { validationResult } from 'express-validator';
 
 // @desc    Create package
@@ -34,7 +35,8 @@ export const createPackage = async (req, res) => {
 export const getCreatorPackages = async (req, res) => {
   try {
     await ensureCreatorFreePackage(req.user._id);
-    const packages = await Package.find({ creator: req.user._id }).sort({ createdAt: -1 });
+    await ensureDeskSubscriptionPlans(req.user._id);
+    const packages = await Package.find({ creator: req.user._id }).sort({ price: 1, createdAt: 1 });
     res.json(packages);
   } catch (error) {
     res.status(500).json({ message: error.message });

@@ -11,9 +11,22 @@ import { useConfirm } from '../../context/ConfirmContext';
 import { tradeService } from '../../services/tradeService';
 import { filterTrades, getTradeTypeCounts } from '../../utils/filterTrades';
 import { getApiErrorMessage } from '../../utils/apiErrors';
+import { SignalDisclaimer, SignalLevels } from '../../components/common/SignalDisclaimer';
 import toast from 'react-hot-toast';
 
 const CLOSE_CONFIRM = {
+  TP1: {
+    title: 'Close at Take Profit 1?',
+    message: 'This marks the signal closed at take profit 1 and notifies subscribers.',
+    confirmLabel: 'Close as TP1',
+    variant: 'success',
+  },
+  TP2: {
+    title: 'Close at Take Profit 2?',
+    message: 'This marks the signal closed at take profit 2 and notifies subscribers.',
+    confirmLabel: 'Close as TP2',
+    variant: 'success',
+  },
   TP: {
     title: 'Close at Take Profit?',
     message: 'This will mark the trade as closed with a TP outcome and notify subscribers.',
@@ -39,6 +52,7 @@ const ActiveTrades = () => {
   const navigate = useNavigate();
   const [trades, setTrades] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [notes, setNotes] = useState({});
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const initialLoad = useRef(true);
@@ -58,7 +72,15 @@ const ActiveTrades = () => {
   const loadTrades = async () => {
     try {
       const data = await tradeService.getActiveTrades();
-      setTrades(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      setTrades(list);
+      setNotes((prev) => {
+        const next = { ...prev };
+        list.forEach((t) => {
+          if (next[t._id] == null) next[t._id] = t.adminNote || '';
+        });
+        return next;
+      });
     } catch {
       if (initialLoad.current) toast.error('Failed to load trades');
     } finally {
@@ -75,17 +97,26 @@ const ActiveTrades = () => {
     if (!ok) return;
     try {
       await tradeService.closeTrade(tradeId, closeReason);
-      toast.success('Trade closed');
+      toast.success('Signal closed');
       loadTrades();
     } catch (error) {
       toast.error(getApiErrorMessage(error, 'Failed to close trade'));
     }
   };
 
+  const saveNote = async (tradeId) => {
+    try {
+      await tradeService.updateAdminNote(tradeId, notes[tradeId] || '');
+      toast.success('Signal note saved');
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Failed to save note'));
+    }
+  };
+
   return (
     <CreatorShell
-      title="Active Trades"
-      subtitle="Live positions — updates every 5 seconds"
+      title="Active signals"
+      subtitle="Live signals — updates every 5 seconds"
       activeNav="active-trades"
       loading={loading}
       topAction={
@@ -110,15 +141,15 @@ const ActiveTrades = () => {
 
       {!loading && trades.length === 0 ? (
         <div className="cr-card cr-empty">
-          <h3>No active trades</h3>
-          <p>Create a new trade to broadcast signals to your subscribers.</p>
+          <h3>No active signals</h3>
+          <p>Publish a signal. Every active subscriber can see it.</p>
           <button
             type="button"
             className="cr-btn-primary cr-btn-sm"
             style={{ marginTop: 20, width: 'auto' }}
             onClick={() => navigate('/creator/dashboard?view=trade')}
           >
-            New Trade
+            New signal
           </button>
         </div>
       ) : !loading && filteredTrades.length === 0 ? (
@@ -144,7 +175,9 @@ const ActiveTrades = () => {
                 </span>
                 <span className={`cr-trade-badge ${trade.type === 'BUY' ? 'buy' : 'sell'}`}>{trade.type}</span>
               </div>
+              <SignalDisclaimer createdAt={trade.createdAt} />
               <dl className="cr-trade-meta">
+                <SignalLevels trade={trade} />
                 <div>
                   <dt>PIP</dt>
                   <dd>{trade.pip}</dd>
@@ -153,22 +186,26 @@ const ActiveTrades = () => {
                   <dt>Spread</dt>
                   <dd>{trade.spread}</dd>
                 </div>
-                <div>
-                  <dt>Take Profit</dt>
-                  <dd>{trade.takeProfit}</dd>
-                </div>
-                <div>
-                  <dt>Stop Loss</dt>
-                  <dd>{trade.stopLoss}</dd>
-                </div>
-                <div>
-                  <dt>Status</dt>
-                  <dd>{trade.status}</dd>
-                </div>
               </dl>
+              <div className="cr-field">
+                <span className="cr-field-label">Modification note</span>
+                <textarea
+                  className="cr-input"
+                  rows={2}
+                  value={notes[trade._id] ?? ''}
+                  onChange={(e) => setNotes((prev) => ({ ...prev, [trade._id]: e.target.value }))}
+                  placeholder="Update subscribers if levels change"
+                />
+                <button type="button" className="cr-btn-ghost cr-btn-sm" onClick={() => saveNote(trade._id)}>
+                  Save note
+                </button>
+              </div>
               <div className="cr-trade-actions">
-                <button type="button" className="cr-btn-tp" onClick={() => handleCloseTrade(trade._id, 'TP')}>
-                  Close TP
+                <button type="button" className="cr-btn-tp" onClick={() => handleCloseTrade(trade._id, 'TP1')}>
+                  Close TP1
+                </button>
+                <button type="button" className="cr-btn-tp" onClick={() => handleCloseTrade(trade._id, 'TP2')}>
+                  Close TP2
                 </button>
                 <button type="button" className="cr-btn-sl" onClick={() => handleCloseTrade(trade._id, 'SL')}>
                   Close SL

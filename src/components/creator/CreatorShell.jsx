@@ -40,8 +40,8 @@ const NAV_SECTIONS = [
   {
     label: 'Trading',
     items: [
-      { id: 'trade', label: 'New Trade', icon: Plus, path: '/creator/dashboard?view=trade' },
-      { id: 'active-trades', label: 'Active Trades', icon: Activity, path: '/creator/trades/active' },
+      { id: 'trade', label: 'New signal', icon: Plus, path: '/creator/dashboard?view=trade' },
+      { id: 'active-trades', label: 'Active signals', icon: Activity, path: '/creator/trades/active' },
       { id: 'completed-trades', label: 'Completed', icon: CheckCircle2, path: '/creator/trades/completed' },
     ],
   },
@@ -49,7 +49,7 @@ const NAV_SECTIONS = [
     label: 'Catalog',
     items: [
       { id: 'assets', label: 'Assets', icon: Layers, path: '/creator/dashboard?view=assets' },
-      { id: 'packages', label: 'Packages', icon: Boxes, path: '/creator/dashboard?view=packages' },
+      { id: 'packages', label: 'Subscription Packages', icon: Boxes, path: '/creator/dashboard?view=packages' },
     ],
   },
 ];
@@ -205,7 +205,7 @@ const CreatorShell = ({
             {topAction ?? (
               <button type="button" className="cr-btn-primary cr-btn-sm" onClick={goTrade}>
                 <Plus size={16} />
-                New Trade
+                New signal
               </button>
             )}
           </div>

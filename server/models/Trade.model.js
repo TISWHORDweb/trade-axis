@@ -40,13 +40,41 @@ const tradeSchema = new mongoose.Schema({
     type: Number,
     required: true,
   },
+  /** Price the signal is meant to be filled at */
+  entryPrice: {
+    type: Number,
+    default: null,
+  },
+  /** Take profit 1 (legacy field name kept) */
   takeProfit: {
     type: Number,
     required: true,
   },
+  /** Take profit 2 */
+  takeProfit2: {
+    type: Number,
+    default: null,
+  },
   stopLoss: {
     type: Number,
     required: true,
+  },
+  orderType: {
+    type: String,
+    enum: ['market', 'limit'],
+    default: 'market',
+  },
+  brokerLink: {
+    type: String,
+    trim: true,
+    default: 'https://justmarkets.com',
+  },
+  /** Creator modification text shown on the signal */
+  adminNote: {
+    type: String,
+    trim: true,
+    default: '',
+    maxlength: 1000,
   },
   status: {
     type: String,
@@ -58,14 +86,13 @@ const tradeSchema = new mongoose.Schema({
   },
   closeReason: {
     type: String,
-    enum: ['TP', 'SL', 'Manual'],
+    enum: ['TP', 'TP1', 'TP2', 'SL', 'Manual'],
     default: null,
   },
   packages: [
     {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Package',
-      required: true,
     },
   ],
   creator: {

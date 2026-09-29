@@ -89,8 +89,9 @@ export const subscribeToPackage = async (req, res) => {
       });
     }
 
+    const durationDays = Number(packageData.durationDays) > 0 ? Number(packageData.durationDays) : 30;
     const expiryDate = new Date();
-    expiryDate.setDate(expiryDate.getDate() + 30);
+    expiryDate.setDate(expiryDate.getDate() + durationDays);
 
     // Live Flutterwave payment disabled — record subscription as paid on confirm
     const paymentReference = `mock_${Date.now()}_${req.user._id}`;

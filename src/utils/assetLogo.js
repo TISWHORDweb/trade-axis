@@ -294,10 +294,4 @@ export function getAssetLogo(symbol) {
   };
 }
 
-/** Derive a signed result score from a closed trade (points / pips style). */
-export function tradeResultScore(trade) {
-  if (!trade || trade.status !== 'closed') return 0;
-  if (trade.closeReason === 'TP') return Number(trade.takeProfit) || 0;
-  if (trade.closeReason === 'SL') return -(Number(trade.stopLoss) || 0);
-  return 0;
-}
+export { tradeResultScore } from './signalMath';

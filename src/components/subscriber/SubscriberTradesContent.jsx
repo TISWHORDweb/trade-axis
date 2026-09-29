@@ -8,6 +8,7 @@ import TradeTypeFilter from '../creator/TradeTypeFilter';
 import AssetAvatar from '../creator/AssetAvatar';
 import TradeEngagement from './TradeEngagement';
 import { filterTrades, getTradeTypeCounts } from '../../utils/filterTrades';
+import { SignalDisclaimer, SignalLevels } from '../common/SignalDisclaimer';
 
 const SubscriberTradesContent = ({ trades, variant = 'active', onTradeUpdated }) => {
   const navigate = useNavigate();
@@ -23,8 +24,8 @@ const SubscriberTradesContent = ({ trades, variant = 'active', onTradeUpdated })
   const isActive = variant === 'active';
   const emptyTitle = isActive ? 'No active trades' : 'No completed trades yet';
   const emptyMessage = isActive
-    ? 'Subscribe to a package in My Academy to see live signals for that tier.'
-    : 'Closed trades for your subscribed packages will appear here.';
+    ? 'Subscribe to Coin, Weekly, or Monthly to see every live signal.'
+    : 'Closed signals appear here while your subscription is active.';
 
   return (
     <>
@@ -88,7 +89,9 @@ const SubscriberTradesContent = ({ trades, variant = 'active', onTradeUpdated })
                   <span className="cr-status-pill cr-status-pill--active">Live</span>
                 )}
               </div>
+              <SignalDisclaimer createdAt={trade.createdAt} />
               <dl className="cr-trade-meta">
+                <SignalLevels trade={trade} />
                 {isActive ? (
                   <>
                     <div>
@@ -98,18 +101,6 @@ const SubscriberTradesContent = ({ trades, variant = 'active', onTradeUpdated })
                     <div>
                       <dt>Spread</dt>
                       <dd>{trade.spread}</dd>
-                    </div>
-                    <div>
-                      <dt>Take Profit</dt>
-                      <dd>{trade.takeProfit}</dd>
-                    </div>
-                    <div>
-                      <dt>Stop Loss</dt>
-                      <dd>{trade.stopLoss}</dd>
-                    </div>
-                    <div>
-                      <dt>Status</dt>
-                      <dd>{trade.status}</dd>
                     </div>
                   </>
                 ) : (

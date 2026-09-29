@@ -3,16 +3,6 @@ import Subscription from '../models/Subscription.model.js';
 import { validationResult } from 'express-validator';
 import { notifyTradeSubscribersAsync } from '../utils/notifications.js';
 
-async function getSubscribedPackageIds(subscriberId, { activeOnly = false } = {}) {
-  const query = { subscriber: subscriberId };
-  if (activeOnly) {
-    query.status = 'active';
-    query.expiryDate = { $gt: new Date() };
-  }
-  const subscriptions = await Subscription.find(query);
-  return [...new Set(subscriptions.map((s) => s.package.toString()))];
-}
-
 function idStr(value) {
   if (!value) return '';
   if (typeof value === 'string') return value;
@@ -35,13 +25,27 @@ function serializeTradeForViewer(trade, userId) {
   };
 }
 
+function subscriptionUnlocksSignals(sub) {
+  const price = Number(sub?.package?.price || 0);
+  const planKey = sub?.package?.planKey;
+  return price > 0 || ['coin', 'weekly', 'monthly'].includes(planKey);
+}
+
+async function subscriberHasLiveAccess(user) {
+  if (!user?.subscribedTo) return false;
+  const subs = await Subscription.find({
+    subscriber: user._id,
+    creator: user.subscribedTo,
+    status: 'active',
+    expiryDate: { $gt: new Date() },
+  }).populate('package', 'price planKey');
+  return subs.some(subscriptionUnlocksSignals);
+}
+
 async function subscriberCanAccessTrade(user, trade) {
   if (!user?.subscribedTo) return false;
   if (idStr(trade.creator) !== idStr(user.subscribedTo)) return false;
-  const activeOnly = trade.status === 'active';
-  const packageIds = await getSubscribedPackageIds(user._id, { activeOnly });
-  if (packageIds.length === 0) return false;
-  return (trade.packages || []).some((p) => packageIds.includes(idStr(p)));
+  return subscriberHasLiveAccess(user);
 }
 
 const ENGAGEMENT_POPULATE = [
@@ -62,16 +66,33 @@ export const createTrade = async (req, res) => {
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const { asset, type, pip, spread, takeProfit, stopLoss, packages } = req.body;
+    const {
+      asset,
+      type,
+      pip,
+      spread,
+      entryPrice,
+      takeProfit,
+      takeProfit2,
+      stopLoss,
+      orderType,
+      brokerLink,
+      adminNote,
+    } = req.body;
 
     const trade = await Trade.create({
       asset,
       type,
       pip,
       spread,
+      entryPrice,
       takeProfit,
+      takeProfit2: takeProfit2 === '' || takeProfit2 == null ? null : takeProfit2,
       stopLoss,
-      packages,
+      orderType: orderType === 'limit' ? 'limit' : 'market',
+      brokerLink: String(brokerLink || '').trim() || 'https://justmarkets.com',
+      adminNote: String(adminNote || '').trim(),
+      packages: [],
       creator: req.user._id,
     });
 
@@ -139,15 +160,14 @@ export const getSubscriberActiveTrades = async (req, res) => {
       return res.json([]);
     }
 
-    const packageIds = await getSubscribedPackageIds(req.user._id, { activeOnly: true });
-    if (packageIds.length === 0) {
+    const allowed = await subscriberHasLiveAccess(req.user);
+    if (!allowed) {
       return res.json([]);
     }
 
     const trades = await Trade.find({
       status: 'active',
       creator: req.user.subscribedTo,
-      packages: { $in: packageIds },
     })
       .populate(ENGAGEMENT_POPULATE)
       .sort({ createdAt: -1 });
@@ -164,15 +184,14 @@ export const getSubscriberCompletedTrades = async (req, res) => {
       return res.json([]);
     }
 
-    const packageIds = await getSubscribedPackageIds(req.user._id, { activeOnly: false });
-    if (packageIds.length === 0) {
+    const allowed = await subscriberHasLiveAccess(req.user);
+    if (!allowed) {
       return res.json([]);
     }
 
     const trades = await Trade.find({
       status: 'closed',
       creator: req.user.subscribedTo,
-      packages: { $in: packageIds },
     })
       .populate(ENGAGEMENT_POPULATE)
       .sort({ closedAt: -1 });
@@ -270,7 +289,7 @@ export const closeTrade = async (req, res) => {
 
     const { closeReason } = req.body;
 
-    if (!['TP', 'SL', 'Manual'].includes(closeReason)) {
+    if (!['TP', 'TP1', 'TP2', 'SL', 'Manual'].includes(closeReason)) {
       return res.status(400).json({ message: 'Invalid close reason' });
     }
 
@@ -305,6 +324,24 @@ export const closeTrade = async (req, res) => {
   }
 };
 
+export const updateAdminNote = async (req, res) => {
+  try {
+    const trade = await Trade.findById(req.params.id);
+    if (!trade) return res.status(404).json({ message: 'Trade not found' });
+    if (trade.creator.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Not authorized' });
+    }
+    trade.adminNote = String(req.body.adminNote || '').trim().slice(0, 1000);
+    await trade.save();
+    const populated = await Trade.findById(trade._id)
+      .populate('asset', 'symbol pipValue spread margin')
+      .populate('packages', 'name price');
+    res.json(populated);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 export const getTrade = async (req, res) => {
   try {
     const trade = await Trade.findById(req.params.id)
@@ -315,6 +352,14 @@ export const getTrade = async (req, res) => {
 
     if (!trade) {
       return res.status(404).json({ message: 'Trade not found' });
+    }
+
+    const isOwner = idStr(trade.creator) === idStr(req.user._id);
+    if (req.user.role === 'creator') {
+      if (!isOwner) return res.status(403).json({ message: 'Not authorized' });
+    } else {
+      const allowed = await subscriberCanAccessTrade(req.user, trade);
+      if (!allowed) return res.status(403).json({ message: 'Not authorized' });
     }
 
     res.json(serializeTradeForViewer(trade, req.user._id));
